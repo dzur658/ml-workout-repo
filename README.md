@@ -22,36 +22,59 @@ uv run pre-commit install   # once per clone: clears notebook outputs before eac
 
 ### Google Sheets access
 
-The download script signs in as a service account: a Google account for scripts, which needs no browser login. Once per project:
+The download and upload scripts sign in as a service account: a Google account for scripts, which needs no browser login. Once per project:
 
-1. In the [Google Cloud console](https://console.cloud.google.com/), create or pick a project and enable the **Google Drive API**.
+1. In the [Google Cloud console](https://console.cloud.google.com/), create or pick a project and enable the **Google Drive API** (for the download) and the **Google Sheets API** (for the upload).
 2. Under **IAM & Admin > Service Accounts**, create a service account. It needs no roles.
 3. Open it, go to **Keys > Add key > Create new key > JSON**, and save the file as `secrets/service-account.json`.
-4. Share the workout sheet with the service account's email address, as a Viewer.
+4. Share the workout sheet with the service account's email address, as an Editor.
 5. Run `cp .env.example .env` and fill in the sheet's ID.
 
 The key works like a password. `secrets/`, `.env`, the workbook and everything in `data/` are ignored by git.
 
-To skip all this, export the sheet by hand to `workout-files/AA-Workout-Program.xlsx`.
+To skip all this, export the sheet by hand to `workout-files/AA-Workout-Program.xlsx`, then run only the extract and predict steps below.
 
 ## Weekly use
 
 Once the week is logged in the Google Sheet, run:
 
 ```bash
-uv run --env-file .env scripts/download_workbook.py    # Google Sheets -> workout-files/*.xlsx
-uv run scripts/extract_workouts.py      # workbook -> data/weekly/*.csv
-uv run scripts/predict_targets_lr.py    # -> data/next_week_targets_lr.csv
+uv run --env-file .env scripts/orchestrator.py
 ```
 
-The last command retrains on the full log, prints the targets and saves them. Add `--evaluate` to also print its F1, precision and recall on past weeks.
+This adds a tab for the new week, named after today's date, with the target weights filled in. Add `--dry-run` to do everything except write to the Google Sheet. It is meant to run on Sundays at 8:00 UTC, before the first workout of the week.
+
+The sheet ID and key can also be passed directly, with no `.env`:
+
+```bash
+uv run scripts/orchestrator.py --sheet-id <ID> --key path/to/service-account.json
+```
+
+It runs these steps in order and stops at the first failure. Each also works on its own:
+
+```bash
+uv run --env-file .env scripts/download_workbook.py    # Google Sheets -> workout-files/*.xlsx
+uv run scripts/extract_workouts.py                     # workbook -> data/weekly/*.csv
+uv run scripts/predict_targets_lr.py                   # -> data/next_week_targets_lr.csv
+uv run --env-file .env scripts/upload_targets.py       # -> new tab in the Google Sheet
+```
+
+The predict step retrains on the full log. Add `--evaluate` to it to also print its F1, precision and recall on past weeks.
+
+The upload only ever adds a tab, and writes nothing if:
+
+- the targets weren't made from the newest tab in the sheet
+- the newest tab is less than 4 days old, which means the job already ran this week
+- a tab with today's name exists
+
+An exercise with a target that isn't in `Template` is skipped with a warning, so you can drop one from the program. If you rename one, rename it in the older tabs too, or it starts over with no history.
 
 For the XGBoost version, run `uv run experimentation/predict_targets.py`, which saves to `data/next_week_targets.csv`.
 
 ## Logging format
 
 - **One sheet per week, newest first.** Copy `Template` and keep its column names.
-- **Sheet names are dates:** `12_6` (start date) or `1026-111` (Oct 26 to Nov 1). Sheet order settles the year and any name that could be read two ways.
+- **Sheet names are start dates:** `12_13_2026` (MM_DD_YYYY). Older names with no year still work: `12_6` (start date) or `1026-111` (Oct 26 to Nov 1). For those, sheet order settles the year and any name that could be read two ways.
 - **`12-5` in a reps cell** means 12 reps, then a drop set or short rest, then 5 more to failure. Excel may store it as a date; the extraction script converts it back.
 - **Weight with no reps** counts as not performed.
 
@@ -121,10 +144,13 @@ The log can't show what would have happened at weights that were never tried, so
 
 | Path | What it is |
 |---|---|
+| `scripts/orchestrator.py` | Runs the four weekly steps below in order |
 | `scripts/download_workbook.py` | Downloads the Google Sheet as an Excel workbook, replacing the old copy |
 | `scripts/extract_workouts.py` | Turns the workbook into one clean CSV per week |
 | `scripts/predict_targets_lr.py` | Logistic regression predictor |
+| `scripts/upload_targets.py` | Adds the new week's tab to the Google Sheet, with target weights filled in |
 | `src/workout_targets/workout_log.py` | Shared by both predictors: bodyweight, weight steps and loading the log |
+| `src/workout_targets/google_api.py` | Shared by the download and upload: signing in to Google and handling errors |
 | `experimentation/predict_targets.py` | XGBoost predictor |
 | `experimentation/notebooks/strength_model.ipynb` | Experiments: cross-validation, picker settings and charts for the XGBoost version. Not needed for weekly targets |
 | `workout-files/` | The workbook (ignored by git) |
