@@ -9,6 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
+# Ignore vscode settings
+.vscode/
+
 # generated from personal workout logs
 data/
 
@@ -19,3 +22,7 @@ workout-files/*
 .ruff_cache/
 .ipynb_checkpoints/
 *:Zone.Identifier
+
+# Google credentials and settings
+secrets/
+.env
