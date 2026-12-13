@@ -1,0 +1,9 @@
+# Runs before every commit. One-time setup per clone: uv run pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: nbstripout
+        name: clear Jupyter notebook outputs
+        entry: uv run nbstripout
+        language: system
+        files: \.ipynb$

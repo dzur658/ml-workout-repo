@@ -1,0 +1,119 @@
+# Workout target predictor
+
+Predicts next week's target weight for each exercise from a workout log kept in Excel.
+
+There are two predictors. Both follow the rep ranges and RIR (reps in reserve) written in the sheet:
+
+- **Logistic regression** (`scripts/predict_targets_lr.py`) is the one to use each week. It predicts the decision directly: would going up one weight step work?
+- **XGBoost** (`experimentation/predict_targets.py`) is an earlier experiment, kept for comparison. It predicts reps at each weight and uses rules to pick one.
+
+Logistic regression makes better go-up decisions (see [How well it works](#how-well-it-works)).
+
+## Setup
+
+Needs [uv](https://docs.astral.sh/uv/) and Python 3.13 or newer.
+
+```bash
+uv sync
+uv run pre-commit install   # once per clone: clears notebook outputs before each commit
+```
+
+`uv sync` installs everything, including the notebook and XGBoost packages. For only what the weekly run needs, use `uv sync --no-default-groups`, and add the same flag to `uv run`.
+
+Put the workbook at `workout-files/AA-Workout-Program.xlsx`. The workbook and everything in `data/` are ignored by git.
+
+## Weekly use
+
+Add the new week's sheet to the workbook, then run:
+
+```bash
+uv run scripts/extract_workouts.py      # workbook -> data/weekly/*.csv
+uv run scripts/predict_targets_lr.py    # -> data/next_week_targets_lr.csv
+```
+
+The second command retrains on the full log, prints the targets and saves them. Add `--evaluate` to also print its F1, precision and recall on past weeks.
+
+For the XGBoost version, run `uv run experimentation/predict_targets.py`, which saves to `data/next_week_targets.csv`.
+
+## Logging format
+
+- **One sheet per week, newest first.** Copy `Template` and keep its column names.
+- **Sheet names are dates:** `12_6` (start date) or `1026-111` (Oct 26 to Nov 1). Sheet order settles the year and any name that could be read two ways.
+- **`12-5` in a reps cell** means 12 reps, then a drop set or short rest, then 5 more to failure. Excel may store it as a date; the extraction script converts it back.
+- **Weight with no reps** counts as not performed.
+
+The oldest sheet's start date is set by `FIRST_WEEK` in `scripts/extract_workouts.py`. Change it if you start a new workbook.
+
+## How a target is chosen
+
+The quantity being predicted is **rep capacity**: reps + RIR. A session **hits** its target when every straight set reaches the low end of the rep range at the low end of the target RIR. For 4-6 reps at 2-3 RIR, that means at least 4 reps with 2 left, or a capacity of 6. Doing 4 reps at 1 RIR is a miss.
+
+### Logistic regression
+
+| Decision | When |
+|---|---|
+| **Up** one step | The chance that a step up works clears the bar |
+| **Down** one step | You missed twice in a row, and a step up doesn't clear the bar |
+| **Same** | Otherwise |
+
+The bar is the cut-off that gave the best F1 on past forecasts, and it is retuned every run. Always saying "same" would score an F1 of 0, so tuning for F1 is what keeps it from getting stuck there. How long you have been at a weight is one of the model's inputs.
+
+### XGBoost
+
+| Decision | When |
+|---|---|
+| **Up** | You hit the target last time, you had enough room to spare (or topped out every set), and the new weight has at least a 70% chance of a hit |
+| **Same** | You aren't ready yet, you missed once, or the next jump is too risky |
+| **Down** | You missed twice in a row, and the current weight is not likely enough to be a hit next time |
+
+- Increases are capped at 5% or one weight step, whichever is larger.
+- Staying the same is penalised more the longer you have been at a weight, but only when you are ready to go up.
+- The model is constrained so that a heavier weight can never look easier.
+
+### Both
+
+- Rest-pause and drop sets go to failure, so they aren't judged against the RIR target.
+- Hanging leg raises are left out because they have no weight.
+- Bodyweight (for pull-ups) and weight steps are set in `src/workout_targets/workout_log.py`. Each predictor's own settings are at the top of its script.
+
+## How well it works
+
+### Deciding when to go up
+
+Weeks 33-72, each forecast from earlier weeks only. Higher is better.
+
+| | F1 | Precision | Recall |
+|---|---|---|---|
+| Logistic regression | **0.75** | **0.71** | 0.80 |
+| XGBoost and rules | 0.64 | 0.65 | 0.64 |
+| Always go up | 0.55 | 0.38 | 1.00 |
+
+Most sessions stayed at the same weight, so the log only shows whether a step up would have worked about a quarter of the time. The rest are estimated with the rep-max formula, which has been a bit pessimistic on this log. Trust the ranking more than the exact scores.
+
+### Predicting reps (XGBoost version)
+
+Tested with 5 expanding time-ordered folds, forecasting each week from earlier weeks only. Lower is better.
+
+| | Reps error (MAE), folds 1-4 | Reps error (MAE), fold 5 | Chance-of-hit error (Brier), fold 5 |
+|---|---|---|---|
+| XGBoost | **0.90** | 0.77 | **0.10** |
+| Same as last session | 0.94 | **0.72** | 0.14 |
+| Rep-max formula | 1.12 | 0.76 | 0.13 |
+
+On reps alone, XGBoost is close to assuming you'll repeat last session, and it was slightly worse in fold 5, the final check. It is used in that version because its chances of success are more accurate, and because "same as last session" can't compare different weights.
+
+The log can't show what would have happened at weights that were never tried, so this doesn't prove the targets lead to PRs.
+
+## Project layout
+
+| Path | What it is |
+|---|---|
+| `scripts/extract_workouts.py` | Turns the workbook into one clean CSV per week |
+| `scripts/predict_targets_lr.py` | Logistic regression predictor |
+| `src/workout_targets/workout_log.py` | Shared by both predictors: bodyweight, weight steps and loading the log |
+| `experimentation/predict_targets.py` | XGBoost predictor |
+| `experimentation/notebooks/strength_model.ipynb` | Experiments: cross-validation, picker settings and charts for the XGBoost version. Not needed for weekly targets |
+| `workout-files/` | The workbook (ignored by git) |
+| `data/` | Generated files (ignored by git) |
+
+The notebook also has a Bayesian strength model in an appendix. It lost to XGBoost and is off by default; rebuilding its fits takes about 90 minutes.

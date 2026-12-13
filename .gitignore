@@ -9,5 +9,13 @@ wheels/
 # Virtual environments
 .venv
 
+# generated from personal workout logs
+data/
+
 # ignore workout files in git history
 workout-files/*
+
+# Tool caches and Windows download markers
+.ruff_cache/
+.ipynb_checkpoints/
+*:Zone.Identifier

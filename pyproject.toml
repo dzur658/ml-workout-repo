@@ -1,7 +1,37 @@
 [project]
-name = "claude-byo-project"
+name = "workout-targets"
 version = "0.1.0"
-description = "Add your description here"
+description = "Predicts next week's target weight for each exercise from a workout log"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+# Only what the weekly run needs. Everything else belongs in a group below.
+dependencies = [
+    "numpy>=2.5.5",
+    "openpyxl>=3.1.5",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.10.0",
+]
+
+[dependency-groups]
+dev = [
+    "nbstripout>=0.9.2",
+    "pre-commit>=4.7.0",
+]
+# For experimentation/
+experimentation = [
+    "arviz>=1.3.0",
+    "ipykernel>=7.4.0",
+    "jupyterlab>=4.6.7",
+    "matplotlib>=3.11.2",
+    "nbconvert>=7.18.0",
+    "nutpie>=0.16.11",
+    "pymc>=6.5.0",
+    "xgboost>=3.4.1",
+]
+
+[tool.uv]
+default-groups = ["dev", "experimentation"]
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.9.0"]
+build-backend = "uv_build"
