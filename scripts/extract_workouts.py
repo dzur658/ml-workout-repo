@@ -48,12 +48,20 @@ def on_or_after(month: int, day: int, floor: date) -> date:
 def week_start(title: str, previous: date | None) -> date:
     """Read a sheet name as a date.
 
+    '12_13_2026' is a full start date, and needs no guessing. Older sheets have no year:
     '12_6' is a start date. '112-118' is start-end, and both ends must make a
     plausible week (3-10 days), which settles most run-together dates. Anything
     still open goes to the reading closest to a week after the previous sheet.
     """
     name = title.replace(" ", "")
     floor = previous + timedelta(days=1) if previous else FIRST_WEEK
+
+    # for sheets that follow the MM_DD_YYYY schema
+    if m := re.fullmatch(r"(\d{1,2})_(\d{1,2})_(\d{4})", name):
+        start = date(int(m[3]), int(m[1]), int(m[2]))
+        if start < floor:
+            raise ValueError(f"{title!r} is out of order: it should start on or after {floor}")
+        return start
 
     # for sheets that follow the MM_DD schema
     if m := re.fullmatch(r"(\d{1,2})_(\d{1,2})", name):
