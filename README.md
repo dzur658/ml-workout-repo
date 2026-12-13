@@ -50,6 +50,8 @@ The sheet ID and key can also be passed directly, with no `.env`:
 uv run scripts/orchestrator.py --sheet-id <ID> --key path/to/service-account.json
 ```
 
+If Google or your internet connection is down, each call to Google is retried after 1, 2, 5, 20, 60 and 180 minutes, then the job gives up (about 4.5 hours in all). Problems that waiting won't fix, such as a wrong sheet ID or missing access, stop it right away. The waits are `RETRY_WAITS` in `src/workout_targets/google_api.py`.
+
 It runs these steps in order and stops at the first failure. Each also works on its own:
 
 ```bash
