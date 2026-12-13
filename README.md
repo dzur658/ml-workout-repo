@@ -73,6 +73,23 @@ An exercise with a target that isn't in `Template` is skipped with a warning, so
 
 For the XGBoost version, run `uv run experimentation/predict_targets.py`, which saves to `data/next_week_targets.csv`.
 
+## Docker
+
+The image runs the orchestrator with only the packages it needs. It works on 64-bit PCs and on a Raspberry Pi with a **64-bit** OS (`uname -m` says `aarch64`). Build it on the machine that will run it.
+
+With `.env` and `secrets/service-account.json` in place (see [Google Sheets access](#google-sheets-access)):
+
+```bash
+docker compose build
+docker compose run --rm weekly-job --dry-run    # everything except writing to the sheet
+docker compose run --rm weekly-job              # the real thing
+```
+
+- Run `docker compose build` again after changing the code.
+- The key and `.env` are read when the job runs and are never copied into the image.
+- Nothing is kept between runs. Each one starts from a fresh download of the sheet.
+- The container runs as user 1000, which must be able to read the key file. That is normally the first user on a Raspberry Pi (check with `id -u`).
+
 ## Logging format
 
 - **One sheet per week, newest first.** Copy `Template` and keep its column names.
@@ -155,6 +172,7 @@ The log can't show what would have happened at weights that were never tried, so
 | `src/workout_targets/google_api.py` | Shared by the download and upload: signing in to Google and handling errors |
 | `experimentation/predict_targets.py` | XGBoost predictor |
 | `experimentation/notebooks/strength_model.ipynb` | Experiments: cross-validation, picker settings and charts for the XGBoost version. Not needed for weekly targets |
+| `Dockerfile`, `compose.yaml` | Run the weekly job in a container |
 | `workout-files/` | The workbook (ignored by git) |
 | `data/` | Generated files (ignored by git) |
 

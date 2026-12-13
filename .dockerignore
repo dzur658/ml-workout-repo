@@ -1,0 +1,8 @@
+# Leave everything out except what the image needs, so keys and workout data can't get in
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src
+!scripts
+**/__pycache__

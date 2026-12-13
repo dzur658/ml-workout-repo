@@ -1,0 +1,9 @@
+# docker compose run --rm weekly-job [--dry-run]
+services:
+  weekly-job:
+    build: .
+    image: workout-targets
+    init: true # lets `docker stop` end the job during a long retry wait
+    env_file: .env # GOOGLE_SHEET_ID
+    volumes:
+      - ./secrets:/app/secrets:ro # service-account.json
