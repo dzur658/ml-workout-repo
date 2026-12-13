@@ -1,6 +1,6 @@
 # Workout target predictor
 
-Predicts next week's target weight for each exercise from a workout log kept in Excel.
+Predicts next week's target weight for each exercise from a workout log kept in Google Sheets.
 
 There are two predictors. Both follow the rep ranges and RIR (reps in reserve) written in the sheet:
 
@@ -20,18 +20,31 @@ uv run pre-commit install   # once per clone: clears notebook outputs before eac
 
 `uv sync` installs everything, including the notebook and XGBoost packages. For only what the weekly run needs, use `uv sync --no-default-groups`, and add the same flag to `uv run`.
 
-Put the workbook at `workout-files/AA-Workout-Program.xlsx`. The workbook and everything in `data/` are ignored by git.
+### Google Sheets access
+
+The download script signs in as a service account: a Google account for scripts, which needs no browser login. Once per project:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create or pick a project and enable the **Google Drive API**.
+2. Under **IAM & Admin > Service Accounts**, create a service account. It needs no roles.
+3. Open it, go to **Keys > Add key > Create new key > JSON**, and save the file as `secrets/service-account.json`.
+4. Share the workout sheet with the service account's email address, as a Viewer.
+5. Run `cp .env.example .env` and fill in the sheet's ID.
+
+The key works like a password. `secrets/`, `.env`, the workbook and everything in `data/` are ignored by git.
+
+To skip all this, export the sheet by hand to `workout-files/AA-Workout-Program.xlsx`.
 
 ## Weekly use
 
-Add the new week's sheet to the workbook, then run:
+Once the week is logged in the Google Sheet, run:
 
 ```bash
+uv run --env-file .env scripts/download_workbook.py    # Google Sheets -> workout-files/*.xlsx
 uv run scripts/extract_workouts.py      # workbook -> data/weekly/*.csv
 uv run scripts/predict_targets_lr.py    # -> data/next_week_targets_lr.csv
 ```
 
-The second command retrains on the full log, prints the targets and saves them. Add `--evaluate` to also print its F1, precision and recall on past weeks.
+The last command retrains on the full log, prints the targets and saves them. Add `--evaluate` to also print its F1, precision and recall on past weeks.
 
 For the XGBoost version, run `uv run experimentation/predict_targets.py`, which saves to `data/next_week_targets.csv`.
 
@@ -108,6 +121,7 @@ The log can't show what would have happened at weights that were never tried, so
 
 | Path | What it is |
 |---|---|
+| `scripts/download_workbook.py` | Downloads the Google Sheet as an Excel workbook, replacing the old copy |
 | `scripts/extract_workouts.py` | Turns the workbook into one clean CSV per week |
 | `scripts/predict_targets_lr.py` | Logistic regression predictor |
 | `src/workout_targets/workout_log.py` | Shared by both predictors: bodyweight, weight steps and loading the log |
