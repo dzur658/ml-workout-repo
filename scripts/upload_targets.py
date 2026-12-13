@@ -131,6 +131,35 @@ def cell_value(value: float | str) -> dict:
     return {"stringValue": value} if isinstance(value, str) else {"numberValue": value}
 
 
+def get_tabs(sheet: GoogleSheet, url: str, retry: bool = True) -> list[dict]:
+    """Every tab's sheetId, title and index, in order."""
+    fields = {"fields": "sheets.properties(sheetId,title,index)"}
+    response = sheet.request("GET", url, retry=retry, params=fields)
+    tabs = [tab["properties"] for tab in response.json()["sheets"]]
+    return sorted(tabs, key=lambda tab: tab["index"])
+
+
+def add_tab(sheet: GoogleSheet, url: str, requests: list[dict]) -> None:
+    """Send the new tab to Google.
+
+    If Google adds the tab but its reply is lost, the retry fails because the tab already exists.
+    So after a failure, look for the tab: it is all or nothing, so if it is there, it is complete.
+    """
+    try:
+        sheet.request("POST", f"{url}:batchUpdate", json={"requests": requests})
+    except SystemExit as failure:
+        copy = requests[0]["duplicateSheet"]
+        name = copy["newSheetName"]
+        try:
+            tabs = get_tabs(sheet, url, retry=False)
+        except SystemExit:
+            raise SystemExit(
+                f"Could not confirm whether tab {name!r} was added, so check the sheet. {failure}"
+            ) from failure
+        if (copy["newSheetId"], name) not in [(tab["sheetId"], tab["title"]) for tab in tabs]:
+            raise SystemExit(f"Tab {name!r} was not added. {failure}") from failure
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     add_google_arguments(ap)
@@ -144,9 +173,7 @@ def main() -> None:
     url = f"{API}/{sheet.id}"
 
     # Look at the live sheet, and check that it is safe to add a tab
-    fields = {"fields": "sheets.properties(sheetId,title,index)"}
-    tabs = [tab["properties"] for tab in sheet.request("GET", url, params=fields).json()["sheets"]]
-    tabs.sort(key=lambda tab: tab["index"])
+    tabs = get_tabs(sheet, url)
     titles = [tab["title"] for tab in tabs]
     if TEMPLATE not in titles:
         raise SystemExit(f"The sheet has no {TEMPLATE!r} tab.")
@@ -165,7 +192,7 @@ def main() -> None:
         print("Dry run: nothing was written.")
         return
     requests = build_requests(tabs, name, column, weights)
-    sheet.request("POST", f"{url}:batchUpdate", json={"requests": requests})
+    add_tab(sheet, url, requests)
     print(f"Added tab {name!r} with {len(weights)} rows filled in.")
 
 
